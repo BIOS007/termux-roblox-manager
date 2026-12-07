@@ -35,13 +35,14 @@ fi
 
 echo "[5/5] Enabling Android Freeform Window support (requires Root)..."
 if command -v su >/dev/null 2>&1; then
-    su -c "settings put global enable_freeform_support 1"
-    su -c "settings put global force_resizable_activities 1"
-    su -c "settings put global development_settings_enabled 1" || true
-    echo "[OK] Freeform window settings applied."
+    if su -c "settings put global enable_freeform_support 1 && settings put global force_resizable_activities 1" 2>/dev/null; then
+        su -c "settings put global development_settings_enabled 1" 2>/dev/null || true
+        echo "[OK] Freeform window settings applied."
+    else
+        echo "[WARN] Root (su) is not enabled yet. Turn ON Root in your Cloud Phone / MuMu settings, then run 'rbx doctor'."
+    fi
 else
-    echo "[ERR] 'su' binary not found. Please root the device / enable Root in MuMu Player settings."
-    exit 1
+    echo "[WARN] 'su' binary not found. Turn ON Root in your Cloud Phone / MuMu settings."
 fi
 
 echo ""
