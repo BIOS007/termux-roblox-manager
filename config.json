@@ -1,0 +1,32 @@
+{
+  "place_id": 2753915549,
+  "vip_link_code": "",
+  "check_interval_sec": 25,
+  "launch_delay_sec": 8,
+  "relog_interval_min": 0,
+  "auto_login": true,
+  "force_landscape": true,
+  "window_layout": "cascade",
+  "discord": {
+    "webhook_url": "",
+    "notify_on_start": true,
+    "notify_on_rejoin": true,
+    "status_interval_min": 0
+  },
+  "accounts": [
+    {
+      "enabled": true,
+      "label": "Acc-1",
+      "package": "com.roblox.client",
+      "place_id": null,
+      "cookie": "_|WARNING:-DO-NOT-SHARE-THIS.--Sharing-this-will-allow-someone-to-log-in-as-you-and-to-steal-your-ROBUX-and-items.|_REPLACE_WITH_COOKIE_1"
+    },
+    {
+      "enabled": true,
+      "label": "Acc-2",
+      "package": "com.roblox.clien1",
+      "place_id": null,
+      "cookie": "_|WARNING:-DO-NOT-SHARE-THIS.--Sharing-this-will-allow-someone-to-log-in-as-you-and-to-steal-your-ROBUX-and-items.|_REPLACE_WITH_COOKIE_2"
+    }
+  ]
+}
