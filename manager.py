@@ -572,10 +572,15 @@ class AndroidController:
                 log("WARN", f"WebView Cookies DB not found for {package}")
                 return False
 
-        tmp_db = f"/data/local/tmp/rbx_cookies_{package}.db"
-        rc, _, _ = self.run_root(f"cp {cookie_db} {tmp_db} && chmod 666 {tmp_db}")
+        tmp_dir = Path.home() / ".rbx_tmp"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        tmp_db = str(tmp_dir / f"cookies_{package}.db")
+        termux_uid = f"{os.getuid()}:{os.getgid()}"
+        rc, _, err = self.run_root(
+            f"rm -f {tmp_db} {tmp_db}-journal && cp {cookie_db} {tmp_db} && chown {termux_uid} {tmp_db} && chmod 600 {tmp_db}"
+        )
         if rc != 0:
-            log("WARN", f"Could not copy Cookies DB for {package}")
+            log("WARN", f"Could not copy Cookies DB for {package}: {err}")
             return False
 
         try:
