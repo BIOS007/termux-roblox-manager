@@ -580,6 +580,17 @@ class AndroidController:
             self.run_root(f"rm -f {tmp_db}")
             return False
 
+    def grant_permissions(self, package: str) -> None:
+        """Silently grant storage, overlay, and notification permissions via root so popups don't appear."""
+        cmd = (
+            f"pm grant {package} android.permission.READ_EXTERNAL_STORAGE 2>/dev/null || true; "
+            f"pm grant {package} android.permission.WRITE_EXTERNAL_STORAGE 2>/dev/null || true; "
+            f"pm grant {package} android.permission.POST_NOTIFICATIONS 2>/dev/null || true; "
+            f"appops set {package} MANAGE_EXTERNAL_STORAGE allow 2>/dev/null || true; "
+            f"appops set {package} SYSTEM_ALERT_WINDOW allow 2>/dev/null || true"
+        )
+        self.run_root(cmd)
+
     @staticmethod
     def build_deep_link(place_id: int, vip_link_code: str = "") -> str:
         """Build an Android deep link supporting Place ID, privateServerLinkCode, and Share Server URLs."""
@@ -869,7 +880,8 @@ class WatchdogManager:
         return valid_accounts
 
     def _prepare_and_launch(self, acc: Account, target_place: int) -> bool:
-        """Force-stop, optionally inject cookie / fetch auth ticket, and launch into target Place ID."""
+        """Grant permissions, force-stop, optionally inject cookie / fetch auth ticket, and launch."""
+        self.android.grant_permissions(acc.package)
         self.android.force_stop(acc.package)
         time.sleep(1.0)
 
@@ -1084,6 +1096,7 @@ def cmd_launch(args: argparse.Namespace) -> None:
     for idx, acc in enumerate(targets):
         target_place = acc.place_id or config.place_id
         log("INFO", f"[{acc.label}] Launching {acc.package} -> Place {target_place}...")
+        android.grant_permissions(acc.package)
         android.force_stop(acc.package)
         time.sleep(1.0)
         ticket = None
@@ -1097,6 +1110,16 @@ def cmd_launch(args: argparse.Namespace) -> None:
 
     if not args.no_tile:
         android.tile_after_launch([acc.package for acc in config.accounts], config.window_layout, force_landscape=config.force_landscape)
+
+
+def cmd_grant(args: argparse.Namespace) -> None:
+    """Grant storage, overlay, and notification permissions to configured packages."""
+    config = load_config(args.config)
+    targets = _resolve_targets(config.accounts, args.target)
+    android = AndroidController(dry_run=args.dry_run)
+    for acc in targets:
+        android.grant_permissions(acc.package)
+        log("OK", f"[{acc.label}] Granted storage/overlay/notification permissions for {acc.package}.")
 
 
 def cmd_login(args: argparse.Namespace) -> None:
@@ -1769,6 +1792,7 @@ def cmd_gui(args: argparse.Namespace) -> None:
                     android.enable_freeform_support()
                     for idx, a in enumerate(enabled_accs):
                         t_place = a.place_id or cfg.place_id
+                        android.grant_permissions(a.package)
                         android.force_stop(a.package)
                         time.sleep(1.0)
                         ticket = None
@@ -1903,6 +1927,10 @@ def parse_args() -> argparse.Namespace:
     p_login = sub.add_parser("login", parents=[common], help="Inject cookie into app WebView DB & verify ticket")
     p_login.add_argument("target", nargs="?", default="all", help="Account label, package, or 'all' (default: all)")
     p_login.set_defaults(func=cmd_login)
+
+    p_grant = sub.add_parser("grant", parents=[common], help="Grant storage/overlay permissions to clones (no popups)")
+    p_grant.add_argument("target", nargs="?", default="all", help="Account label, package, or 'all' (default: all)")
+    p_grant.set_defaults(func=cmd_grant)
 
     p_ae = sub.add_parser("autoexec", aliases=["ae"], parents=[common], help="Manage Delta Autoexecute Lua scripts")
     p_ae.add_argument("action", choices=["list", "set", "rm"], help="list, set, or rm scripts")
