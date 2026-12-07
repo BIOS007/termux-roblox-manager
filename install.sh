@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Change REPO_RAW to your GitHub raw URL (e.g. https://raw.githubusercontent.com/yourname/termux-roblox-manager/main)
-REPO_RAW="${REPO_RAW:-https://raw.githubusercontent.com/YOUR_USERNAME/termux-roblox-manager/main}"
+REPO_RAW="${REPO_RAW:-https://raw.githubusercontent.com/BIOS007/termux-roblox-manager/main}"
 INSTALL_DIR="$HOME/roblox-manager"
 SHARED_CFG_DIR="/sdcard/RobloxManager"
 
