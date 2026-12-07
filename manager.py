@@ -627,8 +627,8 @@ class AndroidController:
         return True
 
     def list_roblox_packages(self) -> list[str]:
-        """List installed packages containing 'roblox' via `pm list packages`."""
-        rc, out, err = self.run_root("pm list packages roblox")
+        """List installed Roblox and cloned packages (roblox, noka, delta) via `pm list packages`."""
+        rc, out, err = self.run_root("pm list packages")
         if rc != 0 or not out:
             if err:
                 log("WARN", f"pm list packages failed: {err}")
@@ -637,7 +637,10 @@ class AndroidController:
         for line in out.splitlines():
             line = line.strip()
             if line.startswith("package:"):
-                pkgs.append(line.split("package:", 1)[1].strip())
+                pkg = line.split("package:", 1)[1].strip()
+                low = pkg.lower()
+                if "roblox" in low or "noka" in low or "delta" in low:
+                    pkgs.append(pkg)
         return sorted(pkgs)
 
     def get_package_task_ids(self, target_packages: set[str]) -> dict[str, int]:
