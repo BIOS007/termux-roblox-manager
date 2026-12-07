@@ -726,12 +726,13 @@ class AndroidController:
                 f"cmd appops set {pkg} RUN_ANY_IN_BACKGROUND allow 2>/dev/null || true"
             )
 
-        # Clear data & disable Play Store + Google Play Services
-        for gpkg in ("com.android.vending", "com.google.android.gms"):
-            self.run_root(
-                f"pm clear {gpkg} 2>/dev/null || true; "
-                f"pm disable-user --user 0 {gpkg} 2>/dev/null || true"
-            )
+        # Clear data & disable Play Store ONLY; keep Google Play Services enabled (only clear data)
+        self.run_root(
+            "pm clear com.android.vending 2>/dev/null || true; "
+            "pm disable-user --user 0 com.android.vending 2>/dev/null || true; "
+            "pm enable com.google.android.gms 2>/dev/null || true; "
+            "pm clear com.google.android.gms 2>/dev/null || true"
+        )
 
         # Display & Developer optimizations (matching Noka setup video):
         # - Battery Manager off, Stay awake on, Animations off, Logger off, Dark theme on
