@@ -84,6 +84,7 @@ class Config:
     vip_link_code: str
     check_interval_sec: float
     launch_delay_sec: float
+    launch_grace_sec: float
     relog_interval_min: float
     auto_login: bool
     force_landscape: bool
@@ -107,6 +108,7 @@ def load_config(config_path: Path) -> Config:
     vip_link_code = str(raw.get("vip_link_code") or "").strip()
     check_interval_sec = max(5.0, float(raw.get("check_interval_sec", 60)))
     launch_delay_sec = max(0.0, float(raw.get("launch_delay_sec", 15)))
+    launch_grace_sec = max(0.0, float(raw.get("launch_grace_sec", 90)))
     relog_interval_min = max(0.0, float(raw.get("relog_interval_min", 0)))
     auto_login = bool(raw.get("auto_login", True))
     force_landscape = bool(raw.get("force_landscape", True))
@@ -153,6 +155,7 @@ def load_config(config_path: Path) -> Config:
         vip_link_code=vip_link_code,
         check_interval_sec=check_interval_sec,
         launch_delay_sec=launch_delay_sec,
+        launch_grace_sec=launch_grace_sec,
         relog_interval_min=relog_interval_min,
         auto_login=auto_login,
         force_landscape=force_landscape,
@@ -1076,14 +1079,16 @@ class WatchdogManager:
         first_cycle = True
         auth_cookie = valid_accounts[0].cookie
         user_ids = [acc.user_id for acc in valid_accounts if acc.user_id is not None]
-        last_launch_ts: dict[str, float] = {acc.package: time.time() for acc in valid_accounts}
+        last_launch_ts: dict[str, float] = {acc.package: 0.0 for acc in valid_accounts}
+        fail_strikes: dict[str, int] = {acc.package: 0 for acc in valid_accounts}
         last_discord_status_ts = time.time()
 
         log(
             "INFO",
             f"Watchdog started | Default Place: {self.config.place_id} | "
-            f"Interval: {self.config.check_interval_sec}s | Layout: {self.config.window_layout} | "
-            f"Auto-Login: {self.config.auto_login} | Discord: {'ON' if self.discord.enabled else 'OFF'}",
+            f"Interval: {self.config.check_interval_sec}s | Grace: {self.config.launch_grace_sec}s | "
+            f"Layout: {self.config.window_layout} | Auto-Login: {self.config.auto_login} | "
+            f"Discord: {'ON' if self.discord.enabled else 'OFF'}",
         )
 
         while self._running:
@@ -1106,34 +1111,47 @@ class WatchdogManager:
 
                 proc_alive = self.android.is_running(acc.package)
                 r_count = rejoins.get(acc.package, (0, None))[0]
+                since_launch = time.time() - last_launch_ts.get(acc.package, 0.0)
+                in_grace = last_launch_ts.get(acc.package, 0.0) > 0 and since_launch < self.config.launch_grace_sec
                 relog_due = (
                     self.config.relog_interval_min > 0
-                    and (time.time() - last_launch_ts.get(acc.package, 0)) >= self.config.relog_interval_min * 60
+                    and last_launch_ts.get(acc.package, 0.0) > 0
+                    and since_launch >= self.config.relog_interval_min * 60
                 )
 
                 if not proc_alive:
                     reason = "Process crashed/closed"
                 elif relog_due:
                     reason = f"Scheduled relog ({self.config.relog_interval_min}m)"
+                elif p_type == 2 and root_place_int == target_place:
+                    fail_strikes[acc.package] = 0
+                    log("OK", f"[{acc.label}] {acc.username} is In-Game (Place {root_place_int}).")
+                    self.state.upsert_account(acc, presence_type=p_type, root_place_id=root_place_int)
+                    status_rows.append((acc, "In-Game", root_place_int, r_count))
+                    continue
+                elif in_grace:
+                    wait_left = int(self.config.launch_grace_sec - since_launch)
+                    log("INFO", f"[{acc.label}] Loading game & running script ({wait_left}s grace left)...")
+                    status_rows.append((acc, f"Loading ({wait_left}s grace)", target_place, r_count))
+                    continue
                 elif pdata is None:
                     # Presence API rate-limited (429) or unreachable; process is alive so don't false-rejoin
                     log("WARN", f"[{acc.label}] Presence API unavailable; process is alive, skipping rejoin.")
                     status_rows.append((acc, "Alive (Presence unavailable)", target_place, r_count))
                     continue
-                elif p_type == 2 and root_place_int == target_place:
-                    log("OK", f"[{acc.label}] {acc.username} is In-Game (Place {root_place_int}).")
-                    self.state.upsert_account(acc, presence_type=p_type, root_place_id=root_place_int)
-                    status_rows.append((acc, "In-Game", root_place_int, r_count))
-                    continue
-                elif p_type != 2:
-                    reason = f"Presence={p_label}"
                 else:
-                    reason = f"Wrong Place ({root_place_int} != {target_place})"
+                    fail_strikes[acc.package] = fail_strikes.get(acc.package, 0) + 1
+                    reason = f"Presence={p_label}" if p_type != 2 else f"Wrong Place ({root_place_int} != {target_place})"
+                    if fail_strikes[acc.package] < 2:
+                        log("WARN", f"[{acc.label}] {reason} (strike 1/2, waiting 1 more check before rejoin).")
+                        status_rows.append((acc, f"Check 1/2 ({reason})", target_place, r_count))
+                        continue
 
                 log("WARN", f"[{acc.label}] {acc.username} needs rejoin ({reason}). Restarting {acc.package}...")
                 if self._prepare_and_launch(acc, target_place):
                     relaunched_any = True
                     last_launch_ts[acc.package] = time.time()
+                    fail_strikes[acc.package] = 0
                     self.state.upsert_account(
                         acc,
                         presence_type=p_type,
@@ -1517,6 +1535,7 @@ GUI_HTML = r"""<!doctype html>
       <div><label>VIP Link Code (optional)</label><input id="vip_link_code" type="text" placeholder="Leave blank for public"></div>
       <div><label>Check Interval (sec)</label><input id="check_interval_sec" type="number" min="5" value="60"></div>
       <div><label>Launch Delay (sec)</label><input id="launch_delay_sec" type="number" min="0" value="15"></div>
+      <div><label>Script Load Grace (sec)</label><input id="launch_grace_sec" type="number" min="0" value="90"></div>
       <div><label>Auto-Relog Interval (min, 0=off)</label><input id="relog_interval_min" type="number" min="0" value="0"></div>
       <div>
         <label>Window Layout</label>
@@ -1685,6 +1704,7 @@ function collectPayload(){
     vip_link_code: document.getElementById('vip_link_code').value.trim(),
     check_interval_sec: Number(document.getElementById('check_interval_sec').value),
     launch_delay_sec: Number(document.getElementById('launch_delay_sec').value),
+    launch_grace_sec: Number(document.getElementById('launch_grace_sec').value),
     relog_interval_min: Number(document.getElementById('relog_interval_min').value),
     auto_login: document.getElementById('auto_login').checked,
     force_landscape: document.getElementById('force_landscape').checked,
@@ -1709,6 +1729,7 @@ async function load(){
   document.getElementById('vip_link_code').value = cfg.vip_link_code || '';
   document.getElementById('check_interval_sec').value = cfg.check_interval_sec ?? 60;
   document.getElementById('launch_delay_sec').value = cfg.launch_delay_sec ?? 15;
+  document.getElementById('launch_grace_sec').value = cfg.launch_grace_sec ?? 90;
   document.getElementById('relog_interval_min').value = cfg.relog_interval_min ?? 0;
   document.getElementById('auto_login').checked = cfg.auto_login !== false;
   document.getElementById('force_landscape').checked = cfg.force_landscape !== false;
