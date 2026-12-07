@@ -1011,6 +1011,7 @@ class WatchdogManager:
                 p_label = PRESENCE_LABELS.get(p_type, f"Unknown({p_type})") if p_type is not None else "NoData"
 
                 proc_alive = self.android.is_running(acc.package)
+                r_count = rejoins.get(acc.package, (0, None))[0]
                 relog_due = (
                     self.config.relog_interval_min > 0
                     and (time.time() - last_launch_ts.get(acc.package, 0)) >= self.config.relog_interval_min * 60
