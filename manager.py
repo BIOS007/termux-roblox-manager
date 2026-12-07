@@ -549,6 +549,11 @@ class AndroidController:
                 break
 
         if not cookie_db:
+            rc_find, find_out, _ = self.run_root(f"find /data/data/{package} -maxdepth 4 -name Cookies 2>/dev/null | head -n 1")
+            if rc_find == 0 and find_out.strip():
+                cookie_db = find_out.strip().splitlines()[0].strip()
+
+        if not cookie_db:
             log("INFO", f"First run for {package}: initializing WebView Cookies DB...")
             self.grant_permissions(package)
             self.run_root(f"monkey -p {package} -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1")
