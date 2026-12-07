@@ -538,11 +538,25 @@ class AndroidController:
         cookie_db = f"/data/data/{package}/app_webview/Default/Cookies"
         rc, _, _ = self.run_root(f"test -f {cookie_db}")
         if rc != 0:
-            return False
+            log("INFO", f"First run for {package}: initializing WebView Cookies DB...")
+            self.grant_permissions(package)
+            self.run_root(f"monkey -p {package} -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1")
+            for _ in range(8):
+                time.sleep(1.5)
+                rc_chk, _, _ = self.run_root(f"test -f {cookie_db}")
+                if rc_chk == 0:
+                    break
+            self.force_stop(package)
+            time.sleep(1.0)
+            rc, _, _ = self.run_root(f"test -f {cookie_db}")
+            if rc != 0:
+                log("WARN", f"WebView Cookies DB not found for {package} at {cookie_db}")
+                return False
 
         tmp_db = f"/data/local/tmp/rbx_cookies_{package}.db"
         rc, _, _ = self.run_root(f"cp {cookie_db} {tmp_db} && chmod 666 {tmp_db}")
         if rc != 0:
+            log("WARN", f"Could not copy Cookies DB for {package}")
             return False
 
         try:
