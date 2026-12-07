@@ -1016,21 +1016,20 @@ class WatchdogManager:
                     and (time.time() - last_launch_ts.get(acc.package, 0)) >= self.config.relog_interval_min * 60
                 )
 
-                in_target_game = (p_type == 2 and root_place_int == target_place and proc_alive and not relog_due)
-                r_count = rejoins.get(acc.package, (0, None))[0]
-
-                if in_target_game:
+                if not proc_alive:
+                    reason = "Process crashed/closed"
+                elif relog_due:
+                    reason = f"Scheduled relog ({self.config.relog_interval_min}m)"
+                elif pdata is None:
+                    # Presence API rate-limited (429) or unreachable; process is alive so don't false-rejoin
+                    log("WARN", f"[{acc.label}] Presence API unavailable; process is alive, skipping rejoin.")
+                    status_rows.append((acc, "Alive (Presence unavailable)", target_place, r_count))
+                    continue
+                elif p_type == 2 and root_place_int == target_place:
                     log("OK", f"[{acc.label}] {acc.username} is In-Game (Place {root_place_int}).")
                     self.state.upsert_account(acc, presence_type=p_type, root_place_id=root_place_int)
                     status_rows.append((acc, "In-Game", root_place_int, r_count))
                     continue
-
-                if relog_due:
-                    reason = f"Scheduled relog ({self.config.relog_interval_min}m)"
-                elif not proc_alive:
-                    reason = "Process crashed/closed"
-                elif pdata is None:
-                    reason = "No presence data"
                 elif p_type != 2:
                     reason = f"Presence={p_label}"
                 else:
