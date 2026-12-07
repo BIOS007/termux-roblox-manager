@@ -105,8 +105,8 @@ def load_config(config_path: Path) -> Config:
         raise ValueError("place_id must be a positive integer.")
 
     vip_link_code = str(raw.get("vip_link_code") or "").strip()
-    check_interval_sec = max(5.0, float(raw.get("check_interval_sec", 25)))
-    launch_delay_sec = max(0.0, float(raw.get("launch_delay_sec", 8)))
+    check_interval_sec = max(5.0, float(raw.get("check_interval_sec", 60)))
+    launch_delay_sec = max(0.0, float(raw.get("launch_delay_sec", 15)))
     relog_interval_min = max(0.0, float(raw.get("relog_interval_min", 0)))
     auto_login = bool(raw.get("auto_login", True))
     force_landscape = bool(raw.get("force_landscape", True))
@@ -303,10 +303,14 @@ class RobloxClient:
 
     def __init__(self, timeout: float = 15.0) -> None:
         self.timeout = timeout
+        self.last_rate_limited = False
         self.session = requests.Session()
         self.session.headers.update(
             {
-                "User-Agent": "Roblox/WinInet",
+                "User-Agent": (
+                    "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 "
+                    "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+                ),
                 "Accept": "application/json",
             }
         )
@@ -389,6 +393,7 @@ class RobloxClient:
         if not user_ids:
             return {}
 
+        self.last_rate_limited = False
         try:
             resp = self.session.post(
                 self.PRESENCE_URL,
@@ -399,6 +404,10 @@ class RobloxClient:
                 },
                 timeout=self.timeout,
             )
+            if resp.status_code == 429:
+                self.last_rate_limited = True
+                log("WARN", "Presence API rate-limited (HTTP 429); backing off 60s.")
+                return {}
             if resp.status_code != 200:
                 log("WARN", f"Presence API returned HTTP {resp.status_code}: {resp.text[:120]}")
                 return {}
@@ -585,6 +594,13 @@ class AndroidController:
 
         try:
             with sqlite3.connect(tmp_db, timeout=5) as conn:
+                existing = conn.execute(
+                    "SELECT value FROM cookies WHERE host_key LIKE '%roblox.com' AND name = '.ROBLOSECURITY'"
+                ).fetchone()
+                if existing and existing[0] == cookie:
+                    self.run_root(f"rm -f {tmp_db} {tmp_db}-journal")
+                    return True
+
                 cur = conn.execute(
                     "UPDATE cookies SET value = ?, encrypted_value = X'', is_secure = 1, is_httponly = 1 "
                     "WHERE host_key LIKE '%roblox.com' AND name = '.ROBLOSECURITY'",
@@ -943,7 +959,9 @@ class WatchdogManager:
         enabled_accounts = [acc for acc in self.config.accounts if acc.enabled]
         log("INFO", f"Validating {len(enabled_accounts)} enabled account cookie(s)...")
         valid_accounts: list[Account] = []
-        for acc in enabled_accounts:
+        for idx, acc in enumerate(enabled_accounts):
+            if idx > 0:
+                time.sleep(0.5)
             result = self.roblox.validate_cookie(acc.cookie)
             if result is not None:
                 acc.user_id, acc.username = result
@@ -1074,8 +1092,8 @@ class WatchdogManager:
                 self.discord.notify_status(status_rows)
                 last_discord_status_ts = time.time()
 
-            # Interruptible sleep
-            sleep_remaining = self.config.check_interval_sec
+            # Interruptible sleep (with extra 60s backoff if Presence API returned 429)
+            sleep_remaining = self.config.check_interval_sec + (60.0 if self.roblox.last_rate_limited else 0.0)
             while self._running and sleep_remaining > 0:
                 step = min(1.0, sleep_remaining)
                 time.sleep(step)
@@ -1414,8 +1432,8 @@ GUI_HTML = r"""<!doctype html>
     <div class="grid2">
       <div><label>Default Place ID</label><input id="place_id" type="number" placeholder="2753915549"></div>
       <div><label>VIP Link Code (optional)</label><input id="vip_link_code" type="text" placeholder="Leave blank for public"></div>
-      <div><label>Check Interval (sec)</label><input id="check_interval_sec" type="number" min="5" value="25"></div>
-      <div><label>Launch Delay (sec)</label><input id="launch_delay_sec" type="number" min="0" value="8"></div>
+      <div><label>Check Interval (sec)</label><input id="check_interval_sec" type="number" min="5" value="60"></div>
+      <div><label>Launch Delay (sec)</label><input id="launch_delay_sec" type="number" min="0" value="15"></div>
       <div><label>Auto-Relog Interval (min, 0=off)</label><input id="relog_interval_min" type="number" min="0" value="0"></div>
       <div>
         <label>Window Layout</label>
@@ -1606,8 +1624,8 @@ async function load(){
   const cfg = data.config || {};
   document.getElementById('place_id').value = cfg.place_id || '';
   document.getElementById('vip_link_code').value = cfg.vip_link_code || '';
-  document.getElementById('check_interval_sec').value = cfg.check_interval_sec ?? 25;
-  document.getElementById('launch_delay_sec').value = cfg.launch_delay_sec ?? 8;
+  document.getElementById('check_interval_sec').value = cfg.check_interval_sec ?? 60;
+  document.getElementById('launch_delay_sec').value = cfg.launch_delay_sec ?? 15;
   document.getElementById('relog_interval_min').value = cfg.relog_interval_min ?? 0;
   document.getElementById('auto_login').checked = cfg.auto_login !== false;
   document.getElementById('force_landscape').checked = cfg.force_landscape !== false;
