@@ -588,17 +588,47 @@ class AndroidController:
                 if cur.rowcount == 0:
                     now_webkit = int((time.time() + 11644473600) * 1_000_000)
                     exp_webkit = now_webkit + (365 * 86400 * 1_000_000)
-                    conn.execute(
-                        """
-                        INSERT INTO cookies (
-                            creation_utc, host_key, top_frame_site_key, name, value,
-                            encrypted_value, path, expires_utc, is_secure, is_httponly,
-                            last_access_utc, has_expires, is_persistent, priority, samesite,
-                            source_scheme, source_port, last_update_utc
-                        ) VALUES (?, '.roblox.com', '', '.ROBLOSECURITY', ?, X'', '/', ?, 1, 1, ?, 1, 1, 1, -1, 2, 443, ?)
-                        """,
-                        (now_webkit, cookie, exp_webkit, now_webkit, now_webkit),
-                    )
+                    known_vals: dict[str, Any] = {
+                        "creation_utc": now_webkit,
+                        "host_key": ".roblox.com",
+                        "top_frame_site_key": "",
+                        "name": ".ROBLOSECURITY",
+                        "value": cookie,
+                        "encrypted_value": b"",
+                        "path": "/",
+                        "expires_utc": exp_webkit,
+                        "is_secure": 1,
+                        "is_httponly": 1,
+                        "last_access_utc": now_webkit,
+                        "has_expires": 1,
+                        "is_persistent": 1,
+                        "priority": 1,
+                        "samesite": -1,
+                        "source_scheme": 2,
+                        "source_port": 443,
+                        "is_same_party": 0,
+                        "has_cross_site_ancestor": 0,
+                        "last_update_utc": now_webkit,
+                    }
+                    cols_info = conn.execute("PRAGMA table_info(cookies)").fetchall()
+                    insert_cols: list[str] = []
+                    insert_vals: list[Any] = []
+                    for _, col_name, col_type, notnull, dflt_val, _ in cols_info:
+                        if col_name in known_vals:
+                            insert_cols.append(col_name)
+                            insert_vals.append(known_vals[col_name])
+                        elif notnull and dflt_val is None:
+                            ctype = (col_type or "").upper()
+                            insert_cols.append(col_name)
+                            if "BLOB" in ctype:
+                                insert_vals.append(b"")
+                            elif "TEXT" in ctype or "CHAR" in ctype:
+                                insert_vals.append("")
+                            else:
+                                insert_vals.append(0)
+                    placeholders = ", ".join("?" for _ in insert_cols)
+                    col_list = ", ".join(insert_cols)
+                    conn.execute(f"INSERT INTO cookies ({col_list}) VALUES ({placeholders})", insert_vals)
             # Detect numeric UID:GID reliably via `ls -nd` (works on all Android shells)
             rc_ls, ls_out, _ = self.run_root(f"ls -nd /data/data/{package}")
             uid_gid = ""
