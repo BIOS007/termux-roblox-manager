@@ -955,24 +955,19 @@ class WatchdogManager:
         return valid_accounts
 
     def _prepare_and_launch(self, acc: Account, target_place: int) -> bool:
-        """Grant permissions, force-stop, optionally inject cookie / fetch auth ticket, and launch."""
+        """Grant permissions, force-stop, inject cookie, and launch into target Place ID."""
         self.android.grant_permissions(acc.package)
         self.android.force_stop(acc.package)
         time.sleep(1.0)
 
-        auth_ticket: str | None = None
         if self.config.auto_login:
             if self.android.inject_cookie(acc.package, acc.cookie):
-                log("INFO", f"[{acc.label}] Injected .ROBLOSECURITY into {acc.package} WebView DB.")
-            auth_ticket = self.roblox.get_authentication_ticket(acc.cookie)
-            if auth_ticket:
-                log("INFO", f"[{acc.label}] Acquired rbx-authentication-ticket for auto-login.")
+                log("INFO", f"[{acc.label}] Injected .ROBLOSECURITY into {acc.package}.")
 
         return self.android.launch_game(
             acc.package,
             target_place,
             self.config.vip_link_code,
-            auth_ticket=auth_ticket,
         )
 
     def run(self) -> None:
@@ -1174,11 +1169,9 @@ def cmd_launch(args: argparse.Namespace) -> None:
         android.grant_permissions(acc.package)
         android.force_stop(acc.package)
         time.sleep(1.0)
-        ticket = None
         if config.auto_login:
             android.inject_cookie(acc.package, acc.cookie)
-            ticket = roblox.get_authentication_ticket(acc.cookie)
-        if android.launch_game(acc.package, target_place, config.vip_link_code, auth_ticket=ticket):
+        if android.launch_game(acc.package, target_place, config.vip_link_code):
             log("OK", f"[{acc.label}] Launched {acc.package}.")
         if idx < len(targets) - 1 and config.launch_delay_sec > 0:
             time.sleep(config.launch_delay_sec)
@@ -1870,11 +1863,9 @@ def cmd_gui(args: argparse.Namespace) -> None:
                         android.grant_permissions(a.package)
                         android.force_stop(a.package)
                         time.sleep(1.0)
-                        ticket = None
                         if cfg.auto_login:
                             android.inject_cookie(a.package, a.cookie)
-                            ticket = roblox.get_authentication_ticket(a.cookie)
-                        android.launch_game(a.package, t_place, cfg.vip_link_code, auth_ticket=ticket)
+                        android.launch_game(a.package, t_place, cfg.vip_link_code)
                         if idx < len(enabled_accs) - 1 and cfg.launch_delay_sec > 0:
                             time.sleep(cfg.launch_delay_sec)
                     android.tile_after_launch([a.package for a in enabled_accs], cfg.window_layout, force_landscape=cfg.force_landscape)
