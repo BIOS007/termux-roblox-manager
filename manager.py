@@ -733,7 +733,28 @@ class AndroidController:
                 f"pm disable-user --user 0 {gpkg} 2>/dev/null || true"
             )
 
-        log("OK", f"Device optimized: disabled Play Store/GMS, set Not Optimized & Unrestricted Data for {len(battery_pkgs)} app(s).")
+        # Display & Developer optimizations (matching Noka setup video):
+        # - Battery Manager off, Stay awake on, Animations off, Logger off, Dark theme on
+        self.run_root(
+            "settings put global development_settings_enabled 1; "
+            "settings put global adaptive_battery_management_enabled 0; "
+            "settings put global stay_on_while_plugged_in 7; "
+            "settings put global window_animation_scale 0; "
+            "settings put global transition_animation_scale 0; "
+            "settings put global animator_duration_scale 0; "
+            "settings put global enable_freeform_support 1; "
+            "settings put global force_resizable_activities 1; "
+            "setprop persist.logd.size off 2>/dev/null || true; "
+            "cmd uimode night yes 2>/dev/null || settings put secure ui_night_mode 2"
+        )
+
+        # Set Smallest Width >= 750 dp via wm density
+        w, h = self.get_screen_resolution()
+        min_px = min(w, h)
+        target_dpi = max(120, int(min_px * 160 / 750))
+        self.run_root(f"wm density {target_dpi}")
+
+        log("OK", f"Device optimized (750dp -> {target_dpi}dpi, animations off, dark mode, Play Store/GMS disabled, {len(battery_pkgs)} app(s) whitelisted).")
 
     @staticmethod
     def build_deep_link(place_id: int, vip_link_code: str = "") -> str:
