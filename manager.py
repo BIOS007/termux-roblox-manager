@@ -21,7 +21,9 @@ import signal
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
+import webbrowser
 from dataclasses import dataclass
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -1799,8 +1801,21 @@ def cmd_gui(args: argparse.Namespace) -> None:
     log("INFO", f"Editing config file: {cfg_path}")
     log("INFO", "Press Ctrl+C when done saving.")
 
+    def _open_browser() -> None:
+        rc, _, _ = android.run_root(f'am start --user 0 -a android.intent.action.VIEW -d "{url}"')
+        if rc == 0:
+            return
+        try:
+            subprocess.run(["termux-open-url", url], capture_output=True, timeout=5)
+            return
+        except (FileNotFoundError, subprocess.SubprocessError):
+            pass
+        webbrowser.open(url)
+
     if not args.no_open and not args.dry_run:
-        android.run_root(f'am start -a android.intent.action.VIEW -d "{url}"')
+        timer = threading.Timer(0.5, _open_browser)
+        timer.daemon = True
+        timer.start()
 
     try:
         server.serve_forever()
