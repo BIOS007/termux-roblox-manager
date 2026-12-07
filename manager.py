@@ -903,11 +903,11 @@ class AndroidController:
                 if self.resize_task(tid, left, top, right, bottom):
                     log("OK", f"Tiled [grid] {pkg} (Task {tid}) -> ({left}, {top}, {right}, {bottom})")
         else:
-            # Cascade layout: overlapping stepped stack with visible title bars
-            win_w = int(usable_w * 0.65)
-            win_h = int(usable_h * 0.70)
-            step_x = 48
-            step_y = 56
+            # Cascade layout: compact stepped stack with visible title bars
+            win_w = int(usable_w * 0.48)
+            win_h = int(usable_h * 0.56)
+            step_x = 32
+            step_y = 36
             max_offset_x = max(1, usable_w - win_w)
             max_offset_y = max(1, usable_h - win_h)
 
@@ -1058,8 +1058,10 @@ class WatchdogManager:
         time.sleep(1.0)
 
         if self.config.auto_login:
-            if self.android.inject_cookie(acc.package, acc.cookie):
-                log("INFO", f"[{acc.label}] Injected .ROBLOSECURITY into {acc.package}.")
+            if not self.android.inject_cookie(acc.package, acc.cookie):
+                log("ERR", f"[{acc.label}] Cookie injection failed for {acc.package}; skipping launch.")
+                return False
+            log("INFO", f"[{acc.label}] Injected .ROBLOSECURITY into {acc.package}.")
 
         return self.android.launch_game(
             acc.package,
@@ -1077,6 +1079,7 @@ class WatchdogManager:
         self.discord.notify_start(valid_accounts, self.config.place_id)
 
         first_cycle = True
+        pending_settle_tile = False
         auth_cookie = valid_accounts[0].cookie
         user_ids = [acc.user_id for acc in valid_accounts if acc.user_id is not None]
         last_launch_ts: dict[str, float] = {acc.package: 0.0 for acc in valid_accounts}
@@ -1169,9 +1172,20 @@ class WatchdogManager:
                 packages = [acc.package for acc in valid_accounts]
                 if relaunched_any:
                     self.android.tile_after_launch(packages, self.config.window_layout, force_landscape=self.config.force_landscape)
+                    pending_settle_tile = True
                 else:
                     self.android.tile_windows(packages, self.config.window_layout, force_landscape=self.config.force_landscape)
                 first_cycle = False
+            elif pending_settle_tile:
+                # Re-tile neatly once all launched windows finish warming up
+                any_in_grace = any(
+                    last_launch_ts.get(acc.package, 0.0) > 0
+                    and (time.time() - last_launch_ts.get(acc.package, 0.0)) < self.config.launch_grace_sec
+                    for acc in valid_accounts
+                )
+                if not any_in_grace:
+                    self.android.tile_windows([acc.package for acc in valid_accounts], self.config.window_layout, force_landscape=self.config.force_landscape)
+                    pending_settle_tile = False
 
             if (
                 self.discord.enabled
@@ -1281,8 +1295,9 @@ def cmd_launch(args: argparse.Namespace) -> None:
         android.grant_permissions(acc.package)
         android.force_stop(acc.package)
         time.sleep(1.0)
-        if config.auto_login:
-            android.inject_cookie(acc.package, acc.cookie)
+        if config.auto_login and not android.inject_cookie(acc.package, acc.cookie):
+            log("ERR", f"[{acc.label}] Cookie injection failed for {acc.package}; skipping launch.")
+            continue
         if android.launch_game(acc.package, target_place, config.vip_link_code):
             log("OK", f"[{acc.label}] Launched {acc.package}.")
         if idx < len(targets) - 1 and config.launch_delay_sec > 0:
@@ -1990,8 +2005,9 @@ def cmd_gui(args: argparse.Namespace) -> None:
                         android.grant_permissions(a.package)
                         android.force_stop(a.package)
                         time.sleep(1.0)
-                        if cfg.auto_login:
-                            android.inject_cookie(a.package, a.cookie)
+                        if cfg.auto_login and not android.inject_cookie(a.package, a.cookie):
+                            log("ERR", f"[{a.label}] Cookie injection failed for {a.package}; skipping launch.")
+                            continue
                         android.launch_game(a.package, t_place, cfg.vip_link_code)
                         if idx < len(enabled_accs) - 1 and cfg.launch_delay_sec > 0:
                             time.sleep(cfg.launch_delay_sec)
