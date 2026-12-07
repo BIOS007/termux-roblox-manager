@@ -38,6 +38,7 @@ if command -v su >/dev/null 2>&1; then
     if su -c "settings put global enable_freeform_support 1 && settings put global force_resizable_activities 1" 2>/dev/null; then
         su -c "settings put global development_settings_enabled 1" 2>/dev/null || true
         echo "[OK] Freeform window settings applied."
+        python "$SCRIPT_DIR/manager.py" optimize || true
     else
         echo "[WARN] Root (su) is not enabled yet. Turn ON Root in your Cloud Phone / MuMu settings, then run 'rbx doctor'."
     fi

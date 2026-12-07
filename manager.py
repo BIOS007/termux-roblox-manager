@@ -687,6 +687,54 @@ class AndroidController:
         )
         self.run_root(cmd)
 
+    def _get_package_uid(self, package: str) -> str | None:
+        rc, out, _ = self.run_root(f"pm list packages -U {package}")
+        if rc == 0 and out:
+            m = re.search(rf"package:{re.escape(package)}\s+uid:(\d+)", out)
+            if m:
+                return m.group(1)
+        rc2, out2, _ = self.run_root(f"dumpsys package {package} | grep -m1 userId=")
+        if rc2 == 0 and out2:
+            m2 = re.search(r"userId=(\d+)", out2)
+            if m2:
+                return m2.group(1)
+        return None
+
+    def optimize_device(self, extra_packages: list[str] | None = None) -> None:
+        """
+        Optimize Android for 24/7 multi-instance farming:
+        1. Unrestricted data for GMS, Termux, and all Roblox/Noka/Delta packages.
+        2. Clear & disable Google Play Store and Google Play Services.
+        3. Battery 'Not optimized' (deviceidle whitelist + RUN_IN_BACKGROUND) for Termux and all Roblox/Noka/Delta packages.
+        """
+        detected = set(self.list_roblox_packages())
+        if extra_packages:
+            detected.update(extra_packages)
+
+        unrestricted_pkgs = sorted(detected | {"com.termux", "com.google.android.gms"})
+        for pkg in unrestricted_pkgs:
+            uid = self._get_package_uid(pkg)
+            if uid:
+                self.run_root(f"cmd netpolicy add restrict-background-whitelist {uid} 2>/dev/null || true")
+
+        # Battery: Not optimized for Termux + all Roblox/Noka/Delta clones
+        battery_pkgs = sorted(detected | {"com.termux"})
+        for pkg in battery_pkgs:
+            self.run_root(
+                f"dumpsys deviceidle whitelist +{pkg} 2>/dev/null || true; "
+                f"cmd appops set {pkg} RUN_IN_BACKGROUND allow 2>/dev/null || true; "
+                f"cmd appops set {pkg} RUN_ANY_IN_BACKGROUND allow 2>/dev/null || true"
+            )
+
+        # Clear data & disable Play Store + Google Play Services
+        for gpkg in ("com.android.vending", "com.google.android.gms"):
+            self.run_root(
+                f"pm clear {gpkg} 2>/dev/null || true; "
+                f"pm disable-user --user 0 {gpkg} 2>/dev/null || true"
+            )
+
+        log("OK", f"Device optimized: disabled Play Store/GMS, set Not Optimized & Unrestricted Data for {len(battery_pkgs)} app(s).")
+
     @staticmethod
     def build_deep_link(place_id: int, vip_link_code: str = "") -> str:
         """Build an Android deep link supporting Place ID, privateServerLinkCode, and Share Server URLs."""
@@ -955,6 +1003,7 @@ class WatchdogManager:
         """Prepare environment and validate all enabled accounts."""
         self.android.acquire_wake_lock()
         self.android.enable_freeform_support()
+        self.android.optimize_device([acc.package for acc in self.config.accounts])
 
         enabled_accounts = [acc for acc in self.config.accounts if acc.enabled]
         log("INFO", f"Validating {len(enabled_accounts)} enabled account cookie(s)...")
@@ -1211,6 +1260,18 @@ def cmd_grant(args: argparse.Namespace) -> None:
     for acc in targets:
         android.grant_permissions(acc.package)
         log("OK", f"[{acc.label}] Granted storage/overlay/notification permissions for {acc.package}.")
+
+
+def cmd_optimize(args: argparse.Namespace) -> None:
+    """Disable Play Store/GMS, set Not Optimized battery & Unrestricted Data for Termux + clones."""
+    extra: list[str] = []
+    if args.config.exists():
+        try:
+            extra = [acc.package for acc in load_config(args.config).accounts]
+        except Exception:
+            pass
+    android = AndroidController(dry_run=args.dry_run)
+    android.optimize_device(extra)
 
 
 def cmd_login(args: argparse.Namespace) -> None:
@@ -2020,6 +2081,9 @@ def parse_args() -> argparse.Namespace:
     p_grant = sub.add_parser("grant", parents=[common], help="Grant storage/overlay permissions to clones (no popups)")
     p_grant.add_argument("target", nargs="?", default="all", help="Account label, package, or 'all' (default: all)")
     p_grant.set_defaults(func=cmd_grant)
+
+    p_opt = sub.add_parser("optimize", parents=[common], help="Disable Play Store/GMS, set Not Optimized & Unrestricted Data")
+    p_opt.set_defaults(func=cmd_optimize)
 
     p_ae = sub.add_parser("autoexec", aliases=["ae"], parents=[common], help="Manage Delta Autoexecute Lua scripts")
     p_ae.add_argument("action", choices=["list", "set", "rm"], help="list, set, or rm scripts")
