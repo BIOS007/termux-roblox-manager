@@ -594,16 +594,27 @@ class AndroidController:
                         """,
                         (now_webkit, cookie, exp_webkit, now_webkit, now_webkit),
                     )
-            rc, _, _ = self.run_root(
-                f"UID=$(stat -c %u:%g /data/data/{package}) && "
+            # Detect numeric UID:GID reliably via `ls -nd` (works on all Android shells)
+            rc_ls, ls_out, _ = self.run_root(f"ls -nd /data/data/{package}")
+            uid_gid = ""
+            if rc_ls == 0 and ls_out:
+                parts = ls_out.split()
+                if len(parts) >= 4 and parts[2].isdigit() and parts[3].isdigit():
+                    uid_gid = f"{parts[2]}:{parts[3]}"
+
+            chown_cmd = f"chown {uid_gid} {cookie_db} && " if uid_gid else ""
+            rc, _, err = self.run_root(
                 f"rm -f {cookie_db}-journal {cookie_db}-wal {cookie_db}-shm && "
                 f"cp {tmp_db} {cookie_db} && "
-                f"chown $UID {cookie_db} && "
+                f"{chown_cmd}"
                 f"chmod 600 {cookie_db} && "
-                f"rm -f {tmp_db} && "
-                f"(restorecon {cookie_db} 2>/dev/null || true)"
+                f"rm -f {tmp_db}"
             )
-            return rc == 0
+            if rc != 0:
+                log("WARN", f"Failed writing Cookies DB for {package} (rc={rc}): {err}")
+                return False
+            self.run_root(f"restorecon {cookie_db} 2>/dev/null || true")
+            return True
         except sqlite3.Error as exc:
             log("WARN", f"SQLite cookie inject error for {package}: {exc}")
             self.run_root(f"rm -f {tmp_db}")

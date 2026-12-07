@@ -16,9 +16,10 @@ fi
 
 mkdir -p "$INSTALL_DIR" "$SHARED_CFG_DIR"
 
+CACHE_BUST="$(date +%s)"
 echo "[1/3] Downloading files from $REPO_RAW..."
-curl -fsSL "$REPO_RAW/manager.py" -o "$INSTALL_DIR/manager.py"
-curl -fsSL "$REPO_RAW/setup.sh" -o "$INSTALL_DIR/setup.sh"
+curl -fsSL "$REPO_RAW/manager.py?t=$CACHE_BUST" -o "$INSTALL_DIR/manager.py"
+curl -fsSL "$REPO_RAW/setup.sh?t=$CACHE_BUST" -o "$INSTALL_DIR/setup.sh"
 
 if [ ! -f "$SHARED_CFG_DIR/config.json" ]; then
     curl -fsSL "$REPO_RAW/config.json" -o "$SHARED_CFG_DIR/config.json"
