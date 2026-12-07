@@ -535,22 +535,36 @@ class AndroidController:
             log("INFO", f"[DRY-RUN] Inject .ROBLOSECURITY into {package} WebView DB")
             return True
 
-        cookie_db = f"/data/data/{package}/app_webview/Default/Cookies"
-        rc, _, _ = self.run_root(f"test -f {cookie_db}")
-        if rc != 0:
+        candidates = [
+            f"/data/data/{package}/app_webview/Default/Cookies",
+            f"/data/data/{package}/app_webview/Cookies",
+            f"/data/user/0/{package}/app_webview/Default/Cookies",
+            f"/data/user/0/{package}/app_webview/Cookies",
+        ]
+        cookie_db = ""
+        for cand in candidates:
+            rc, _, _ = self.run_root(f"test -f {cand}")
+            if rc == 0:
+                cookie_db = cand
+                break
+
+        if not cookie_db:
             log("INFO", f"First run for {package}: initializing WebView Cookies DB...")
             self.grant_permissions(package)
             self.run_root(f"monkey -p {package} -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1")
             for _ in range(8):
                 time.sleep(1.5)
-                rc_chk, _, _ = self.run_root(f"test -f {cookie_db}")
-                if rc_chk == 0:
+                for cand in candidates:
+                    rc_chk, _, _ = self.run_root(f"test -f {cand}")
+                    if rc_chk == 0:
+                        cookie_db = cand
+                        break
+                if cookie_db:
                     break
             self.force_stop(package)
             time.sleep(1.0)
-            rc, _, _ = self.run_root(f"test -f {cookie_db}")
-            if rc != 0:
-                log("WARN", f"WebView Cookies DB not found for {package} at {cookie_db}")
+            if not cookie_db:
+                log("WARN", f"WebView Cookies DB not found for {package}")
                 return False
 
         tmp_db = f"/data/local/tmp/rbx_cookies_{package}.db"
@@ -590,7 +604,8 @@ class AndroidController:
                 f"(restorecon {cookie_db} 2>/dev/null || true)"
             )
             return rc == 0
-        except sqlite3.Error:
+        except sqlite3.Error as exc:
+            log("WARN", f"SQLite cookie inject error for {package}: {exc}")
             self.run_root(f"rm -f {tmp_db}")
             return False
 
